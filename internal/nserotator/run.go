@@ -247,7 +247,14 @@ func runCore(ctx context.Context, p RunParams, d Deps, now time.Time, ist *time.
 	if ShouldHoldEquity(invested, p.RegimeFilter) {
 		target = BuildTarget(ranked, rankedSlow, pf.Holdings, p.TopK, p.ExitRankN)
 	}
-	diff := BuildOrders(pf.Holdings, target, lastClose, pf.TotalCapitalINR, p.TopK, frozen)
+	// A rank exit is sold only when the last price is at least 20% above
+	// average cost. Otherwise the name stays and its replacement buy is dropped.
+	target, keptSyms := RetainBelowMinProfit(target, pf.Holdings, lastClose, frozen)
+	keep := make(map[string]bool, len(keptSyms))
+	for _, sym := range keptSyms {
+		keep[sym] = true
+	}
+	diff := BuildOrders(pf.Holdings, target, lastClose, pf.TotalCapitalINR, p.TopK, frozen, keep)
 
 	// Company name, live price, and market cap for top-ranked list and orders (best-effort).
 	// The displayed list must reach the exit buffer, or a holding kept alive at
@@ -362,17 +369,18 @@ func runCore(ctx context.Context, p RunParams, d Deps, now time.Time, ist *time.
 		holdsInfo = append(holdsInfo, HoldInfo{Symbol: h, Rank: fastIdx[h], RankSlow: slowIdx[h]})
 	}
 	rec := Recommendation{
-		RunAt:          now.UTC().Format(time.RFC3339),
-		Month:          month,
-		RegimeInvested: invested,
-		RegimeFilter:   &p.RegimeFilter,
-		NiftyClose:     niftyClose,
-		NiftyEMA:       niftyEMA,
-		Orders:         append(append([]Order{}, diff.Sells...), diff.Buys...),
-		Holds:          diff.Holds,
-		HoldsInfo:      holdsInfo,
-		Frozen:         diff.Frozen,
-		TopRanked:      topDisplay, // already enriched in place
+		RunAt:              now.UTC().Format(time.RFC3339),
+		Month:              month,
+		RegimeInvested:     invested,
+		RegimeFilter:       &p.RegimeFilter,
+		NiftyClose:         niftyClose,
+		NiftyEMA:           niftyEMA,
+		Orders:             append(append([]Order{}, diff.Sells...), diff.Buys...),
+		Holds:              diff.Holds,
+		HoldsInfo:          holdsInfo,
+		Frozen:             diff.Frozen,
+		KeptBelowMinProfit: diff.Kept,
+		TopRanked:          topDisplay, // already enriched in place
 		Params: RunParamsRecord{
 			LookbackMonths:     p.LookbackMonths,
 			ExitLookbackMonths: p.ExitLookbackMonths,

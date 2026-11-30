@@ -26,21 +26,31 @@ func FormatMessage(rec Recommendation, lookbackMonths, emaDays int) string {
 	}
 	b.WriteString("\n")
 
-	if len(rec.Orders) == 0 {
-		b.WriteString("ORDERS: none — no changes this month.\n")
-	} else {
-		b.WriteString("ORDERS (execute at next open):\n")
-		for _, o := range rec.Orders {
-			if o.Side == "SELL" {
-				fmt.Fprintf(&b, "  SELL %s · qty %-6d @ %s (~₹%s) · %s\n",
-					formatOrderLabel(o), o.Qty, formatStockPriceINR(o.LastClose), inr(o.ApproxValue), formatMarketCapINR(o.MarketCap))
-			}
-		}
-		for _, o := range rec.Orders {
-			if o.Side == "BUY" {
-				fmt.Fprintf(&b, "  BUY  %s · qty %-6d @ %s (~₹%s) · %s\n",
-					formatOrderLabel(o), o.Qty, formatStockPriceINR(o.LastClose), inr(o.ApproxValue), formatMarketCapINR(o.MarketCap))
-			}
+	// Both sides are always printed, including an empty one. A month that only
+	// has buys must not look like the sell list was omitted.
+	sells := ordersBySide(rec.Orders, "SELL")
+	buys := ordersBySide(rec.Orders, "BUY")
+	fmt.Fprintf(&b, "SELL — full list (%d), execute at next open:\n", len(sells))
+	if len(sells) == 0 {
+		b.WriteString("  none\n")
+	}
+	for _, o := range sells {
+		fmt.Fprintf(&b, "  SELL %s · qty %-6d @ %s (~₹%s) · %s\n",
+			formatOrderLabel(o), o.Qty, formatStockPriceINR(o.LastClose), inr(o.ApproxValue), formatMarketCapINR(o.MarketCap))
+	}
+	fmt.Fprintf(&b, "BUY — full list (%d), execute at next open:\n", len(buys))
+	if len(buys) == 0 {
+		b.WriteString("  none\n")
+	}
+	for _, o := range buys {
+		fmt.Fprintf(&b, "  BUY  %s · qty %-6d @ %s (~₹%s) · %s\n",
+			formatOrderLabel(o), o.Qty, formatStockPriceINR(o.LastClose), inr(o.ApproxValue), formatMarketCapINR(o.MarketCap))
+	}
+	if len(rec.KeptBelowMinProfit) > 0 {
+		fmt.Fprintf(&b, "KEPT — profit under 20%%, not sold (%d):\n", len(rec.KeptBelowMinProfit))
+		for _, k := range rec.KeptBelowMinProfit {
+			fmt.Fprintf(&b, "  %s · qty %d @ %s vs avg %s\n",
+				k.Symbol, k.Qty, formatStockPriceINR(k.LastClose), formatStockPriceINR(k.AvgPrice))
 		}
 	}
 
@@ -88,6 +98,16 @@ func FormatMessage(rec Recommendation, lookbackMonths, emaDays int) string {
 	}
 	b.WriteString("\nAdvisory only — you place all orders. Update portfolio.json after executing.")
 	return b.String()
+}
+
+func ordersBySide(orders []Order, side string) []Order {
+	out := make([]Order, 0, len(orders))
+	for _, o := range orders {
+		if o.Side == side {
+			out = append(out, o)
+		}
+	}
+	return out
 }
 
 // formatRank renders a 1-based list position; 0 means the symbol is not on

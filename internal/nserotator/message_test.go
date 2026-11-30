@@ -38,6 +38,34 @@ func TestFormatMessageOneLinePerSuggestionWithMarketCap(t *testing.T) {
 	}
 }
 
+func TestFormatMessageAlwaysPrintsFullSellAndBuyLists(t *testing.T) {
+	msg := FormatMessage(Recommendation{
+		Month:          "2026-11",
+		RegimeInvested: true,
+		Orders: []Order{
+			{Side: "BUY", Symbol: "PAYTM", Qty: 470, LastClose: 1763, ApproxValue: 828610},
+			{Side: "BUY", Symbol: "ETERNAL", Qty: 2259, LastClose: 367, ApproxValue: 829053},
+			{Side: "SELL", Symbol: "CGPOWER", Qty: 892, LastClose: 804, ApproxValue: 717168},
+		},
+	}, 6, 200)
+	sellAt := strings.Index(msg, "SELL — full list (1), execute at next open:")
+	buyAt := strings.Index(msg, "BUY — full list (2), execute at next open:")
+	if sellAt < 0 || buyAt < 0 || sellAt > buyAt {
+		t.Fatalf("sell list must precede the buy list:\n%s", msg)
+	}
+	for _, line := range []string{"SELL CGPOWER", "BUY  PAYTM", "BUY  ETERNAL"} {
+		if !strings.Contains(msg, line) {
+			t.Fatalf("missing %q:\n%s", line, msg)
+		}
+	}
+
+	empty := FormatMessage(Recommendation{Month: "2026-11", RegimeInvested: true}, 6, 200)
+	if !strings.Contains(empty, "SELL — full list (0), execute at next open:\n  none\n") ||
+		!strings.Contains(empty, "BUY — full list (0), execute at next open:\n  none\n") {
+		t.Fatalf("empty month must still print both lists:\n%s", empty)
+	}
+}
+
 func TestFormatMarketCapINR(t *testing.T) {
 	cases := []struct {
 		in   float64

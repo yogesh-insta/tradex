@@ -20,13 +20,14 @@ func seriesFrom(sym string, closes ...float64) Series {
 // so MonthEnds/MomentumReturn see a real month-end history.
 func monthlySeries(sym string, closes ...float64) Series {
 	s := Series{Symbol: sym}
+	// Anchor on the 15th before stepping months. AddDate from day 29–31
+	// overflows February (and short months) into the next month, so two
+	// closes land in the same month and 12m momentum refuses to compute.
 	now := time.Now().UTC()
+	anchor := time.Date(now.Year(), now.Month(), 15, 0, 0, 0, 0, time.UTC)
 	for i, c := range closes {
-		d := now.AddDate(0, -(len(closes) - 1 - i), 0)
-		s.Candles = append(s.Candles, Candle{
-			Date:  time.Date(d.Year(), d.Month(), 15, 0, 0, 0, 0, time.UTC),
-			Close: c,
-		})
+		d := anchor.AddDate(0, -(len(closes) - 1 - i), 0)
+		s.Candles = append(s.Candles, Candle{Date: d, Close: c})
 	}
 	return s
 }
