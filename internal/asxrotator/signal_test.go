@@ -26,7 +26,7 @@ func monthlySeries(sym string, closes ...float64) Series {
 	now := time.Now().UTC()
 	anchor := time.Date(now.Year(), now.Month(), 15, 0, 0, 0, 0, time.UTC)
 	for i, c := range closes {
-		d := anchor.AddDate(0, -(len(closes)-1-i), 0)
+		d := anchor.AddDate(0, -(len(closes) - 1 - i), 0)
 		s.Candles = append(s.Candles, Candle{Date: d, Close: c})
 	}
 	return s
