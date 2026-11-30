@@ -381,7 +381,7 @@ func runCore(ctx context.Context, p RunParams, d Deps, now time.Time, ist *time.
 		Frozen:             diff.Frozen,
 		KeptBelowMinProfit: diff.Kept,
 		TopRanked:          topDisplay, // already enriched in place
-		Params:             RunParamsRecord{
+		Params: RunParamsRecord{
 			LookbackMonths:     p.LookbackMonths,
 			ExitLookbackMonths: p.ExitLookbackMonths,
 			TopK:               p.TopK,
