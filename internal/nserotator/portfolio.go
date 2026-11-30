@@ -71,7 +71,10 @@ type Recommendation struct {
 	HoldsInfo    []HoldInfo `json:"holds_info,omitempty"`
 	// Frozen lists held-but-untradeable symbols: reported for visibility,
 	// never present in Orders or Holds. See Config.FrozenSymbols.
-	Frozen      []string        `json:"frozen,omitempty"`
+	Frozen []string `json:"frozen,omitempty"`
+	// KeptBelowAvg are rank exits left unsold because last price is below
+	// average cost. Each one took the slot of a buy that was not recommended.
+	KeptBelowAvg []KeptLoss `json:"kept_below_avg,omitempty"`
 	TopRanked   []Ranked        `json:"top_ranked"`
 	Params      RunParamsRecord `json:"params,omitempty"`
 	Excluded    []string        `json:"excluded_symbols,omitempty"`

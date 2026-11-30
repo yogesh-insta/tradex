@@ -1,6 +1,9 @@
 package nserotator
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestBuildOrdersRotation(t *testing.T) {
 	holdings := []Holding{
@@ -10,7 +13,7 @@ func TestBuildOrdersRotation(t *testing.T) {
 	target := []string{"TITAN", "BAJFINANCE"}
 	prices := map[string]float64{"TITAN": 3500, "INFY": 1400, "BAJFINANCE": 7000}
 
-	res := BuildOrders(holdings, target, prices, 100000, 2, nil)
+	res := BuildOrders(holdings, target, prices, 100000, 2, nil, nil)
 
 	if len(res.Sells) != 1 || res.Sells[0].Symbol != "INFY" || res.Sells[0].Qty != 50 {
 		t.Fatalf("want full SELL INFY 50, got %+v", res.Sells)
@@ -29,7 +32,7 @@ func TestBuildOrdersCashRegimeSellsEverything(t *testing.T) {
 		{Symbol: "A", Qty: 5, AvgPrice: 10},
 		{Symbol: "B", Qty: 7, AvgPrice: 20},
 	}
-	res := BuildOrders(holdings, nil, map[string]float64{"A": 12}, 100000, 8, nil)
+	res := BuildOrders(holdings, nil, map[string]float64{"A": 12}, 100000, 8, nil, nil)
 	if len(res.Sells) != 2 || len(res.Buys) != 0 || len(res.Holds) != 0 {
 		t.Fatalf("cash regime must sell all: %+v", res)
 	}
@@ -42,7 +45,7 @@ func TestBuildOrdersCashRegimeSellsEverything(t *testing.T) {
 }
 
 func TestBuildOrdersSkipsUnaffordableShare(t *testing.T) {
-	res := BuildOrders(nil, []string{"MRF"}, map[string]float64{"MRF": 150000}, 400000, 8, nil)
+	res := BuildOrders(nil, []string{"MRF"}, map[string]float64{"MRF": 150000}, 400000, 8, nil, nil)
 	// slot = 50000 < one MRF share → no buy
 	if len(res.Buys) != 0 {
 		t.Fatalf("unaffordable share must be skipped, got %+v", res.Buys)
@@ -72,7 +75,7 @@ func TestBuildOrdersNeverTradesFrozenHoldings(t *testing.T) {
 	frozen := map[string]bool{"STUCK": true}
 	prices := map[string]float64{"A": 100, "B": 100, "C": 100, "STUCK": 50}
 
-	res := BuildOrders(holdings, []string{"A", "C"}, prices, 100000, 2, frozen)
+	res := BuildOrders(holdings, []string{"A", "C"}, prices, 100000, 2, frozen, nil)
 
 	for _, o := range append(append([]Order{}, res.Sells...), res.Buys...) {
 		if o.Symbol == "STUCK" {
@@ -97,8 +100,66 @@ func TestBuildOrdersNeverTradesFrozenHoldings(t *testing.T) {
 // must not be bought.
 func TestBuildOrdersSkipsFrozenBuys(t *testing.T) {
 	res := BuildOrders(nil, []string{"STUCK", "A"}, map[string]float64{"STUCK": 10, "A": 10},
-		100000, 2, map[string]bool{"STUCK": true})
+		100000, 2, map[string]bool{"STUCK": true}, nil)
 	if len(res.Buys) != 1 || res.Buys[0].Symbol != "A" {
 		t.Errorf("Buys = %+v, want just A", res.Buys)
+	}
+}
+
+func TestRetainLosersDropsTheReplacementBuy(t *testing.T) {
+	holdings := []Holding{
+		{Symbol: "LOSER", Qty: 10, AvgPrice: 100},
+		{Symbol: "WINNER", Qty: 10, AvgPrice: 50},
+		{Symbol: "KEEP", Qty: 10, AvgPrice: 10},
+	}
+	target := []string{"KEEP", "NEW1", "NEW2"}
+	prices := map[string]float64{"LOSER": 80, "WINNER": 70, "KEEP": 12, "NEW1": 10, "NEW2": 11}
+
+	got, retained := RetainLosers(target, holdings, prices, nil)
+	if strings.Join(got, ",") != "KEEP,NEW1" {
+		t.Fatalf("target = %v, want KEEP,NEW1", got)
+	}
+	if len(retained) != 1 || retained[0] != "LOSER" {
+		t.Fatalf("retained = %v, want [LOSER]", retained)
+	}
+}
+
+func TestRetainLosersKeepsALoserWhenNothingCanBeDropped(t *testing.T) {
+	holdings := []Holding{{Symbol: "LOSER", Qty: 1, AvgPrice: 10}}
+	got, retained := RetainLosers(nil, holdings, map[string]float64{"LOSER": 8}, nil)
+	if len(got) != 0 || len(retained) != 1 || retained[0] != "LOSER" {
+		t.Fatalf("got %v retained %v", got, retained)
+	}
+}
+
+func TestRetainLosersDoesNotTreatFlatMissingOrFrozenAsALoss(t *testing.T) {
+	holdings := []Holding{
+		{Symbol: "FLAT", Qty: 1, AvgPrice: 10},
+		{Symbol: "NOPX", Qty: 1, AvgPrice: 10},
+		{Symbol: "NOAVG", Qty: 1, AvgPrice: 0},
+		{Symbol: "STUCK", Qty: 1, AvgPrice: 10},
+	}
+	prices := map[string]float64{"FLAT": 10, "NOAVG": 5, "STUCK": 5}
+	_, retained := RetainLosers([]string{"NEW"}, holdings, prices, map[string]bool{"STUCK": true})
+	if len(retained) != 0 {
+		t.Fatalf("retained = %v, want none", retained)
+	}
+}
+
+func TestBuildOrdersDoesNotSellAKeptLoss(t *testing.T) {
+	holdings := []Holding{
+		{Symbol: "LOSER", Qty: 10, AvgPrice: 100},
+		{Symbol: "WINNER", Qty: 5, AvgPrice: 40},
+	}
+	prices := map[string]float64{"LOSER": 80, "WINNER": 70, "NEW": 10}
+	res := BuildOrders(holdings, []string{"NEW"}, prices, 100000, 2, nil, map[string]bool{"LOSER": true})
+	if len(res.Sells) != 1 || res.Sells[0].Symbol != "WINNER" {
+		t.Fatalf("Sells = %+v, want WINNER", res.Sells)
+	}
+	if len(res.Kept) != 1 || res.Kept[0].Symbol != "LOSER" || res.Kept[0].AvgPrice != 100 || res.Kept[0].LastClose != 80 {
+		t.Fatalf("Kept = %+v", res.Kept)
+	}
+	if len(res.Buys) != 1 || res.Buys[0].Symbol != "NEW" {
+		t.Fatalf("Buys = %+v, want NEW", res.Buys)
 	}
 }

@@ -49,9 +49,9 @@ func TestReconstructPiecewiseBooks(t *testing.T) {
 
 func TestFollowThrough(t *testing.T) {
 	orders := []any{
-		map[string]any{"side": "SELL", "symbol": "GONE", "qty": float64(10)},
-		map[string]any{"side": "SELL", "symbol": "KEPT", "qty": float64(5)},
-		map[string]any{"side": "BUY", "symbol": "NEW", "qty": float64(3)},
+		map[string]any{"side": "SELL", "symbol": "GONE", "qty": float64(10), "last_close": float64(100.5)},
+		map[string]any{"side": "SELL", "symbol": "KEPT", "qty": float64(5), "last_close": float64(40)},
+		map[string]any{"side": "BUY", "symbol": "NEW", "qty": float64(3), "last_close": float64(250)},
 		map[string]any{"side": "BUY", "symbol": "HELD", "qty": float64(1)},
 	}
 	first := map[string]string{
@@ -65,12 +65,13 @@ func TestFollowThrough(t *testing.T) {
 	wantSym := []string{"GONE", "KEPT", "HELD", "NEW"}
 	wantStatus := []string{"executed", "pending", "executed", "pending"}
 	wantDate := []string{"2026-08-31", "2026-09-30", "2026-10-30", "2026-10-30"}
+	wantPrice := []float64{100.5, 40, 0, 250}
 	if len(got) != 4 {
 		t.Fatalf("len %d", len(got))
 	}
 	for i := range wantSym {
-		if got[i].Symbol != wantSym[i] || got[i].Status != wantStatus[i] || got[i].Date != wantDate[i] {
-			t.Errorf("row %d: %+v want %s %s %s", i, got[i], wantSym[i], wantStatus[i], wantDate[i])
+		if got[i].Symbol != wantSym[i] || got[i].Status != wantStatus[i] || got[i].Date != wantDate[i] || got[i].Price != wantPrice[i] {
+			t.Errorf("row %d: %+v want %s %s %s price %v", i, got[i], wantSym[i], wantStatus[i], wantDate[i], wantPrice[i])
 		}
 	}
 }

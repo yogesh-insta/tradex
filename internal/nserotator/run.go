@@ -247,7 +247,14 @@ func runCore(ctx context.Context, p RunParams, d Deps, now time.Time, ist *time.
 	if ShouldHoldEquity(invested, p.RegimeFilter) {
 		target = BuildTarget(ranked, rankedSlow, pf.Holdings, p.TopK, p.ExitRankN)
 	}
-	diff := BuildOrders(pf.Holdings, target, lastClose, pf.TotalCapitalINR, p.TopK, frozen)
+	// A rank exit whose last price is below average cost is not sold, and the
+	// new buy that would have taken its slot is dropped.
+	target, keptSyms := RetainLosers(target, pf.Holdings, lastClose, frozen)
+	keep := make(map[string]bool, len(keptSyms))
+	for _, sym := range keptSyms {
+		keep[sym] = true
+	}
+	diff := BuildOrders(pf.Holdings, target, lastClose, pf.TotalCapitalINR, p.TopK, frozen, keep)
 
 	// Company name, live price, and market cap for top-ranked list and orders (best-effort).
 	// The displayed list must reach the exit buffer, or a holding kept alive at
@@ -372,6 +379,7 @@ func runCore(ctx context.Context, p RunParams, d Deps, now time.Time, ist *time.
 		Holds:          diff.Holds,
 		HoldsInfo:      holdsInfo,
 		Frozen:         diff.Frozen,
+		KeptBelowAvg:   diff.Kept,
 		TopRanked:      topDisplay, // already enriched in place
 		Params: RunParamsRecord{
 			LookbackMonths:     p.LookbackMonths,

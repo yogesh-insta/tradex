@@ -346,7 +346,7 @@ function intelBlock(eq, M) {
   if (pts.length >= 2) html += equityChart(pts, eq.events || []);
   html += allocBars(eq.allocation || [], M);
   html += contribBars(eq.allocation || [], M);
-  html += followTable(eq.follow_through || []);
+  html += followTable(eq.follow_through || [], M);
   if (eq.events && eq.events.length) {
     html += '<div class="meta">Events: ' + eq.events.map(e => esc(e.date) + " " + esc(e.kind) + " — " + esc(e.label)).join(" · ") + "</div>";
   }
@@ -441,17 +441,43 @@ function contribBars(alloc, M) {
   }
   return html;
 }
-function followTable(rows) {
+function followTable(rows, M) {
   if (!rows.length) return "";
+  const price = (M && M.price) || nsePrice;
   const done = rows.filter(r => r.status === "executed").length;
-  let html = "<h3>Algo vs book <span class=\"meta\">last recommendation · " + done + "/" + rows.length + " followed</span></h3>";
-  html += '<div class="scroll"><table><thead><tr><th>First call</th><th>Side</th><th>Symbol</th><th class="num">Qty</th><th>Status</th></tr></thead><tbody>';
-  for (const r of rows) {
-    html += "<tr><td class=\"meta\">" + esc(r.date || "—") + "</td><td>" + esc(r.side) + "</td><td><strong>" + esc(r.symbol) + "</strong></td>";
-    html += '<td class="num">' + (r.qty || "—") + '</td><td class="' + (r.status === "executed" ? "pos" : "neg") + '">' + esc(r.status) + "</td></tr>";
-  }
+  const sells = rows.filter(r => r.side === "SELL").sort((a, b) => String(a.symbol).localeCompare(String(b.symbol)));
+  const buys = rows.filter(r => r.side === "BUY").sort((a, b) => String(a.symbol).localeCompare(String(b.symbol)));
+  let html = "<h3>This month <span class=\"meta\">full list · " + sells.length + " sells · " + buys.length + " buys · " + done + "/" + rows.length + " followed</span></h3>";
+  html += '<div class="scroll"><table><thead><tr><th>Side</th><th>Symbol</th><th class="num">Qty</th><th class="num">Price</th><th>Status</th><th>First call</th></tr></thead><tbody>';
+  html += followSideRows(sells, "SELL", price);
+  html += followSideRows(buys, "BUY", price);
   html += "</tbody></table></div>";
   return html;
+}
+function followSideRows(rows, side, price) {
+  let html = '<tr class="nse-rule"><td colspan="6">' + side + " — full list (" + rows.length + ")</td></tr>";
+  if (!rows.length) {
+    return html + '<tr><td colspan="6" class="meta">none</td></tr>';
+  }
+  for (const r of rows) {
+    html += "<tr><td>" + esc(r.side) + "</td><td><strong>" + esc(r.symbol) + "</strong></td>";
+    html += '<td class="num">' + (r.qty || "—") + '</td><td class="num">' + (r.price > 0 ? price(r.price) : "—") +
+      '</td><td class="' + (r.status === "executed" ? "pos" : "neg") + '">' + esc(r.status) +
+      '</td><td class="meta">' + esc(r.date || "—") + "</td></tr>";
+  }
+  return html;
+}
+function orderList(title, orders, M, money) {
+  let html = "<h3>" + title + ' <span class="meta">full list this month · ' + orders.length + "</span></h3>";
+  if (!orders.length) return html + '<div class="meta">none</div>';
+  html += '<div class="scroll"><table><thead><tr><th>Side</th><th>Symbol</th><th>Name</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Value</th></tr></thead><tbody>';
+  for (const o of orders) {
+    html += '<tr class="' + (o.side === "SELL" ? "alert" : "") + '"><td>' + esc(o.side) +
+      '</td><td><strong>' + esc(o.symbol) + '</strong></td><td>' + esc(o.company_name || '') +
+      '</td><td class="num">' + (o.qty ?? "—") + '</td><td class="num">' + M.price(o.last_close) +
+      '</td><td class="num">' + money(o[M.orderValueKey]) + "</td></tr>";
+  }
+  return html + "</tbody></table></div>";
 }
 function renderRotator(rec, M) {
   if (!rec) return '';
@@ -563,23 +589,28 @@ function renderRotator(rec, M) {
           ') · ↓ hold only — not bought, but not sold either</td></tr>';
       }
       if (exitN && rank === exitN && ranked.length > exitN) {
-        html += '<tr class="nse-rule"><td colspan="' + (slowM ? 7 : 6) + '">↑ kept if held · ↓ sold if held</td></tr>';
+        html += '<tr class="nse-rule"><td colspan="' + (slowM ? 7 : 6) + '">↑ kept if held · ↓ sold if held, unless the last price is below your average</td></tr>';
       }
     }
     html += '</tbody></table></div></div>';
   }
-  if (rec.orders && rec.orders.length) {
-    html += '<div class="nse-section">';
-    html += '<h3>Recommended orders <span class="meta">(last rotator run' + esc(recLabel) + ')</span></h3>';
-    html += '<div class="scroll"><table><thead><tr><th>Side</th><th>Symbol</th><th>Name</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Value</th></tr></thead><tbody>';
-    for (const o of rec.orders) {
-      html += '<tr class="' + (o.side === "SELL" ? "alert" : "") + '"><td>' + esc(o.side) +
-        '</td><td><strong>' + esc(o.symbol) + '</strong></td><td>' + esc(o.company_name || '') +
-        '</td><td class="num">' + (o.qty ?? "—") + '</td><td class="num">' + M.price(o.last_close) +
-        '</td><td class="num">' + money(o[M.orderValueKey]) + '</td></tr>';
+  const orders = rec.orders || [];
+  const sellOrders = orders.filter(o => o.side === "SELL");
+  const buyOrders = orders.filter(o => o.side === "BUY");
+  html += '<div class="nse-section">';
+  html += orderList("Sell", sellOrders, M, money);
+  html += orderList("Buy", buyOrders, M, money);
+  const kept = rec.kept_below_avg || [];
+  if (kept.length) {
+    html += '<h3>Not sold <span class="meta">last price below your average · ' + kept.length + '</span></h3>';
+    html += '<div class="scroll"><table><thead><tr><th>Symbol</th><th class="num">Qty</th><th class="num">Avg</th><th class="num">Last</th></tr></thead><tbody>';
+    for (const k of kept) {
+      html += '<tr><td><strong>' + esc(k.symbol) + '</strong></td><td class="num">' + (k.qty ?? "—") +
+        '</td><td class="num">' + M.price(k.avg_price) + '</td><td class="num">' + M.price(k.last_close) + '</td></tr>';
     }
-    html += '</tbody></table></div></div>';
+    html += '</tbody></table></div>';
   }
+  html += '</div>';
   // holds_info carries the ranks that explain each hold; older
   // recommendations only have the plain symbol list.
   if (rec.holds_info && rec.holds_info.length) {

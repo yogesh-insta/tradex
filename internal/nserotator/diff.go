@@ -13,18 +13,31 @@ type DiffResult struct {
 	// Frozen are held-but-untradeable symbols, reported so the position stays
 	// visible but deliberately absent from Sells, Buys and Holds.
 	Frozen []string
+	// Kept are rank exits left unsold because the last price is below the
+	// holding's average cost. They are not holds: the rank rule did not keep them.
+	Kept []KeptLoss
+}
+
+// KeptLoss is a holding the rank rule would sell, retained because it is below cost.
+type KeptLoss struct {
+	Symbol    string  `json:"symbol"`
+	Qty       int64   `json:"qty"`
+	AvgPrice  float64 `json:"avg_price"`
+	LastClose float64 `json:"last_close"`
 }
 
 // BuildOrders diffs target picks against current holdings (spec 20 §Algorithm):
-//   - SELL: held symbol not in target (full quantity). Regime=cash ⇒ target
-//     is empty ⇒ everything held becomes a SELL.
+//   - SELL: held symbol not in target (full quantity), unless keep says it is
+//     below its average cost. Regime=cash ⇒ target is empty ⇒ every held
+//     name that is not kept becomes a SELL.
 //   - BUY: target symbol not held; qty = floor(capital/topK/lastClose).
 //   - HOLD: in both — never resized (no-rebalance decision).
 //   - FROZEN: held and in frozen — reported, never traded either way.
+//   - KEPT: in keep — rank exit suppressed because last < average.
 //
 // lastClose must contain prices for all target symbols; SELLs of symbols with
 // no known price get ApproxValue 0 (still listed — user knows their position).
-func BuildOrders(holdings []Holding, target []string, lastClose map[string]float64, capitalINR float64, topK int, frozen map[string]bool) DiffResult {
+func BuildOrders(holdings []Holding, target []string, lastClose map[string]float64, capitalINR float64, topK int, frozen, keep map[string]bool) DiffResult {
 	inTarget := map[string]bool{}
 	for _, t := range target {
 		inTarget[t] = true
@@ -45,6 +58,12 @@ func BuildOrders(holdings []Holding, target []string, lastClose map[string]float
 			continue
 		}
 		px := lastClose[h.Symbol]
+		if keep[h.Symbol] {
+			res.Kept = append(res.Kept, KeptLoss{
+				Symbol: h.Symbol, Qty: h.Qty, AvgPrice: h.AvgPrice, LastClose: px,
+			})
+			continue
+		}
 		res.Sells = append(res.Sells, Order{
 			Side:        "SELL",
 			Symbol:      h.Symbol,
@@ -88,7 +107,54 @@ func BuildOrders(holdings []Holding, target []string, lastClose map[string]float
 	sort.Slice(res.Buys, func(i, j int) bool { return res.Buys[i].Symbol < res.Buys[j].Symbol })
 	sort.Strings(res.Holds)
 	sort.Strings(res.Frozen)
+	sort.Slice(res.Kept, func(i, j int) bool { return res.Kept[i].Symbol < res.Kept[j].Symbol })
 	return res
+}
+
+// RetainLosers removes a rank exit from the sell list when the last price is
+// below the holding's average cost. Each retained name displaces one new buy
+// — a target symbol that is not currently held — taken from the end of the
+// target, so the book does not grow by a slot. When no new buy remains to
+// drop, the loser is still kept. A missing price or average is not a loss, so
+// the rank sell stands. Frozen names are left to the frozen path.
+func RetainLosers(target []string, holdings []Holding, lastClose map[string]float64, frozen map[string]bool) (out []string, retained []string) {
+	held := make(map[string]bool, len(holdings))
+	for _, h := range holdings {
+		held[h.Symbol] = true
+	}
+	inTarget := make(map[string]bool, len(target))
+	for _, t := range target {
+		inTarget[t] = true
+	}
+	for _, h := range holdings {
+		if frozen[h.Symbol] || inTarget[h.Symbol] {
+			continue
+		}
+		px := lastClose[h.Symbol]
+		if h.AvgPrice > 0 && px > 0 && px < h.AvgPrice {
+			retained = append(retained, h.Symbol)
+		}
+	}
+	if len(retained) == 0 {
+		return target, nil
+	}
+	out = append([]string(nil), target...)
+	drop := len(retained)
+	for drop > 0 && len(out) > 0 {
+		idx := -1
+		for i := len(out) - 1; i >= 0; i-- {
+			if !held[out[i]] {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			break
+		}
+		out = append(out[:idx], out[idx+1:]...)
+		drop--
+	}
+	return out, retained
 }
 
 func orderApproxValue(qty int64, price float64) float64 {

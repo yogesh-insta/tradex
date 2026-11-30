@@ -31,11 +31,14 @@ type EquityEvent struct {
 type FollowOrder struct {
 	// Date is when this side+symbol call first appeared in recommendation
 	// history (not the latest rotator cycle that still lists it).
-	Date   string `json:"date,omitempty"` // YYYY-MM-DD
-	Side   string `json:"side"`
-	Symbol string `json:"symbol"`
-	Qty    int64  `json:"qty"`
-	Status string `json:"status"` // executed | pending
+	Date   string  `json:"date,omitempty"` // YYYY-MM-DD
+	Side   string  `json:"side"`
+	Symbol string  `json:"symbol"`
+	Qty    int64   `json:"qty"`
+	// Price is the latest recommendation's last close for this order — the
+	// price the listed quantity was sized at. First-call date stays historical.
+	Price  float64 `json:"price,omitempty"`
+	Status string  `json:"status"` // executed | pending
 }
 
 // Allocation is one name's share of the current book.
@@ -374,6 +377,7 @@ func followThrough(orders []any, held map[string]bool, firstCall map[string]stri
 		side = strings.ToUpper(side)
 		sym = strings.ToUpper(sym)
 		qty, _ := jsonNumber(o["qty"])
+		price, _ := jsonNumber(o["last_close"])
 		status := "pending"
 		switch side {
 		case "SELL":
@@ -390,6 +394,7 @@ func followThrough(orders []any, held map[string]bool, firstCall map[string]stri
 			Side:   side,
 			Symbol: sym,
 			Qty:    int64(qty),
+			Price:  price,
 			Status: status,
 		})
 	}
