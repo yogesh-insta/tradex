@@ -17,9 +17,9 @@ const (
 	etfEquityURI = "gs://tradex-demo-state/etfmonitor/equity-history.json"
 	nseRecPrefix = "gs://tradex-demo-state/nserotator"
 
-	equityCacheTTL    = 3 * time.Minute
+	equityCacheTTL   = 3 * time.Minute
 	equityHistoryYrs = 1
-	fetchWorkers      = 8
+	fetchWorkers     = 8
 	// How far back to scan recommendation-YYYY-MM.json for first-call dating.
 	nseRecHistoryMonths = 18
 )

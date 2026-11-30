@@ -589,7 +589,7 @@ function renderRotator(rec, M) {
           ') · ↓ hold only — not bought, but not sold either</td></tr>';
       }
       if (exitN && rank === exitN && ranked.length > exitN) {
-        html += '<tr class="nse-rule"><td colspan="' + (slowM ? 7 : 6) + '">↑ kept if held · ↓ sold if held, unless the last price is below your average</td></tr>';
+        html += '<tr class="nse-rule"><td colspan="' + (slowM ? 7 : 6) + '">↑ kept if held · ↓ sold if held only when at least 20% above your average</td></tr>';
       }
     }
     html += '</tbody></table></div></div>';
@@ -600,9 +600,9 @@ function renderRotator(rec, M) {
   html += '<div class="nse-section">';
   html += orderList("Sell", sellOrders, M, money);
   html += orderList("Buy", buyOrders, M, money);
-  const kept = rec.kept_below_avg || [];
+  const kept = rec.kept_below_min_profit || [];
   if (kept.length) {
-    html += '<h3>Not sold <span class="meta">last price below your average · ' + kept.length + '</span></h3>';
+    html += '<h3>Not sold <span class="meta">profit under 20% · ' + kept.length + '</span></h3>';
     html += '<div class="scroll"><table><thead><tr><th>Symbol</th><th class="num">Qty</th><th class="num">Avg</th><th class="num">Last</th></tr></thead><tbody>';
     for (const k of kept) {
       html += '<tr><td><strong>' + esc(k.symbol) + '</strong></td><td class="num">' + (k.qty ?? "—") +

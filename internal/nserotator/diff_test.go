@@ -106,7 +106,7 @@ func TestBuildOrdersSkipsFrozenBuys(t *testing.T) {
 	}
 }
 
-func TestRetainLosersDropsTheReplacementBuy(t *testing.T) {
+func TestRetainBelowMinProfitDropsTheReplacementBuy(t *testing.T) {
 	holdings := []Holding{
 		{Symbol: "LOSER", Qty: 10, AvgPrice: 100},
 		{Symbol: "WINNER", Qty: 10, AvgPrice: 50},
@@ -115,7 +115,7 @@ func TestRetainLosersDropsTheReplacementBuy(t *testing.T) {
 	target := []string{"KEEP", "NEW1", "NEW2"}
 	prices := map[string]float64{"LOSER": 80, "WINNER": 70, "KEEP": 12, "NEW1": 10, "NEW2": 11}
 
-	got, retained := RetainLosers(target, holdings, prices, nil)
+	got, retained := RetainBelowMinProfit(target, holdings, prices, nil)
 	if strings.Join(got, ",") != "KEEP,NEW1" {
 		t.Fatalf("target = %v, want KEEP,NEW1", got)
 	}
@@ -124,25 +124,36 @@ func TestRetainLosersDropsTheReplacementBuy(t *testing.T) {
 	}
 }
 
-func TestRetainLosersKeepsALoserWhenNothingCanBeDropped(t *testing.T) {
+func TestRetainBelowMinProfitKeepsANameWhenNothingCanBeDropped(t *testing.T) {
 	holdings := []Holding{{Symbol: "LOSER", Qty: 1, AvgPrice: 10}}
-	got, retained := RetainLosers(nil, holdings, map[string]float64{"LOSER": 8}, nil)
+	got, retained := RetainBelowMinProfit(nil, holdings, map[string]float64{"LOSER": 8}, nil)
 	if len(got) != 0 || len(retained) != 1 || retained[0] != "LOSER" {
 		t.Fatalf("got %v retained %v", got, retained)
 	}
 }
 
-func TestRetainLosersDoesNotTreatFlatMissingOrFrozenAsALoss(t *testing.T) {
+func TestRetainBelowMinProfitBoundary(t *testing.T) {
 	holdings := []Holding{
+		{Symbol: "EXACT", Qty: 1, AvgPrice: 100},
+		{Symbol: "SHORT", Qty: 1, AvgPrice: 100},
 		{Symbol: "FLAT", Qty: 1, AvgPrice: 10},
 		{Symbol: "NOPX", Qty: 1, AvgPrice: 10},
-		{Symbol: "NOAVG", Qty: 1, AvgPrice: 0},
+		{Symbol: "NOAVG", Qty: 1},
 		{Symbol: "STUCK", Qty: 1, AvgPrice: 10},
 	}
-	prices := map[string]float64{"FLAT": 10, "NOAVG": 5, "STUCK": 5}
-	_, retained := RetainLosers([]string{"NEW"}, holdings, prices, map[string]bool{"STUCK": true})
-	if len(retained) != 0 {
-		t.Fatalf("retained = %v, want none", retained)
+	prices := map[string]float64{"EXACT": 120, "SHORT": 119, "FLAT": 10, "NOAVG": 5, "STUCK": 5}
+	_, retained := RetainBelowMinProfit([]string{"NEW"}, holdings, prices, map[string]bool{"STUCK": true})
+	got := map[string]bool{}
+	for _, s := range retained {
+		got[s] = true
+	}
+	for _, s := range []string{"SHORT", "FLAT", "NOPX", "NOAVG"} {
+		if !got[s] {
+			t.Errorf("%s should be kept: %v", s, retained)
+		}
+	}
+	if got["EXACT"] || got["STUCK"] {
+		t.Fatalf("retained = %v, exact 20%% and frozen must be sellable", retained)
 	}
 }
 

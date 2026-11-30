@@ -13,10 +13,15 @@ type DiffResult struct {
 	// Frozen are held-but-untradeable symbols, reported so the position stays
 	// visible but deliberately absent from Sells, Buys and Holds.
 	Frozen []string
-	// Kept are rank exits left unsold because the last price is below the
-	// holding's average cost. They are not holds: the rank rule did not keep them.
+	// Kept are rank exits left unsold because the gain over average cost is
+	// under minSellProfit. They are not holds: the rank rule did not keep them.
 	Kept []KeptLoss
 }
+
+// minSellProfit is the gain over average cost required before a rank exit
+// becomes a sell. 0.20 means the last price must be at least 20% above the
+// average. A missing price or average does not clear the bar.
+const minSellProfit = 0.20
 
 // KeptLoss is a holding the rank rule would sell, retained because it is below cost.
 type KeptLoss struct {
@@ -27,13 +32,13 @@ type KeptLoss struct {
 }
 
 // BuildOrders diffs target picks against current holdings (spec 20 §Algorithm):
-//   - SELL: held symbol not in target (full quantity), unless keep says it is
-//     below its average cost. Regime=cash ⇒ target is empty ⇒ every held
-//     name that is not kept becomes a SELL.
+//   - SELL: held symbol not in target (full quantity), unless keep says the
+//     gain over average cost is under 20%. Regime=cash ⇒ target is empty ⇒
+//     every held name that is not kept becomes a SELL.
 //   - BUY: target symbol not held; qty = floor(capital/topK/lastClose).
 //   - HOLD: in both — never resized (no-rebalance decision).
 //   - FROZEN: held and in frozen — reported, never traded either way.
-//   - KEPT: in keep — rank exit suppressed because last < average.
+//   - KEPT: in keep — rank exit suppressed because profit is under 20%.
 //
 // lastClose must contain prices for all target symbols; SELLs of symbols with
 // no known price get ApproxValue 0 (still listed — user knows their position).
@@ -111,13 +116,14 @@ func BuildOrders(holdings []Holding, target []string, lastClose map[string]float
 	return res
 }
 
-// RetainLosers removes a rank exit from the sell list when the last price is
-// below the holding's average cost. Each retained name displaces one new buy
-// — a target symbol that is not currently held — taken from the end of the
-// target, so the book does not grow by a slot. When no new buy remains to
-// drop, the loser is still kept. A missing price or average is not a loss, so
-// the rank sell stands. Frozen names are left to the frozen path.
-func RetainLosers(target []string, holdings []Holding, lastClose map[string]float64, frozen map[string]bool) (out []string, retained []string) {
+// RetainBelowMinProfit removes a rank exit from the sell list unless the last
+// price is at least minSellProfit above the holding's average cost. Each
+// retained name displaces one new buy — a target symbol that is not currently
+// held — taken from the end of the target, so the book does not grow by a
+// slot. When no new buy remains to drop, the name is still kept. A missing
+// price or average does not clear the profit bar. Frozen names are left to
+// the frozen path.
+func RetainBelowMinProfit(target []string, holdings []Holding, lastClose map[string]float64, frozen map[string]bool) (out []string, retained []string) {
 	held := make(map[string]bool, len(holdings))
 	for _, h := range holdings {
 		held[h.Symbol] = true
@@ -130,8 +136,7 @@ func RetainLosers(target []string, holdings []Holding, lastClose map[string]floa
 		if frozen[h.Symbol] || inTarget[h.Symbol] {
 			continue
 		}
-		px := lastClose[h.Symbol]
-		if h.AvgPrice > 0 && px > 0 && px < h.AvgPrice {
+		if !profitAtLeast(h.AvgPrice, lastClose[h.Symbol], minSellProfit) {
 			retained = append(retained, h.Symbol)
 		}
 	}
@@ -155,6 +160,13 @@ func RetainLosers(target []string, holdings []Holding, lastClose map[string]floa
 		drop--
 	}
 	return out, retained
+}
+
+func profitAtLeast(avg, px, min float64) bool {
+	if avg <= 0 || px <= 0 {
+		return false
+	}
+	return (px-avg)/avg >= min
 }
 
 func orderApproxValue(qty int64, price float64) float64 {

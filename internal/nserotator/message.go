@@ -46,9 +46,9 @@ func FormatMessage(rec Recommendation, lookbackMonths, emaDays int) string {
 		fmt.Fprintf(&b, "  BUY  %s · qty %-6d @ %s (~₹%s) · %s\n",
 			formatOrderLabel(o), o.Qty, formatStockPriceINR(o.LastClose), inr(o.ApproxValue), formatMarketCapINR(o.MarketCap))
 	}
-	if len(rec.KeptBelowAvg) > 0 {
-		fmt.Fprintf(&b, "KEPT — last price below average, not sold (%d):\n", len(rec.KeptBelowAvg))
-		for _, k := range rec.KeptBelowAvg {
+	if len(rec.KeptBelowMinProfit) > 0 {
+		fmt.Fprintf(&b, "KEPT — profit under 20%%, not sold (%d):\n", len(rec.KeptBelowMinProfit))
+		for _, k := range rec.KeptBelowMinProfit {
 			fmt.Fprintf(&b, "  %s · qty %d @ %s vs avg %s\n",
 				k.Symbol, k.Qty, formatStockPriceINR(k.LastClose), formatStockPriceINR(k.AvgPrice))
 		}

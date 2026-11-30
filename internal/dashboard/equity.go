@@ -31,10 +31,10 @@ type EquityEvent struct {
 type FollowOrder struct {
 	// Date is when this side+symbol call first appeared in recommendation
 	// history (not the latest rotator cycle that still lists it).
-	Date   string  `json:"date,omitempty"` // YYYY-MM-DD
-	Side   string  `json:"side"`
-	Symbol string  `json:"symbol"`
-	Qty    int64   `json:"qty"`
+	Date   string `json:"date,omitempty"` // YYYY-MM-DD
+	Side   string `json:"side"`
+	Symbol string `json:"symbol"`
+	Qty    int64  `json:"qty"`
 	// Price is the latest recommendation's last close for this order — the
 	// price the listed quantity was sized at. First-call date stays historical.
 	Price  float64 `json:"price,omitempty"`
